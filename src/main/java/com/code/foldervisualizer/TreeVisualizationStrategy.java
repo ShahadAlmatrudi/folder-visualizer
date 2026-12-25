@@ -1,97 +1,88 @@
 package com.code.foldervisualizer;
 
-import javafx.scene.layout.Pane;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Line;
-import javafx.scene.shape.Rectangle;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
+import javafx.geometry.Pos;
+import javafx.scene.control.Label;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 
+import java.util.function.Consumer;
+
+/** The folder structure as an expandable tree. Best for seeing where things are. */
 public class TreeVisualizationStrategy implements VisualizationStrategy {
 
-    private final Pane pane;
-
-    // layout constants
-    private static final double INDENT_X = 80;   // horizontal step per level
-    private static final double ROW_H    = 35;   // vertical distance between items
-    private static final double BOX_W    = 140;
-    private static final double BOX_H    = 22;
-
-    public TreeVisualizationStrategy(Pane pane) {
-        this.pane = pane;
-    }
+    @Override
+    public String name() { return "Tree"; }
 
     @Override
-    public void visualize(FSItem root) {
-        pane.getChildren().clear();
-        double totalH = drawItem(root, 0, 20, false, 0, 0);
-        pane.setPrefHeight(totalH + 40);
-        pane.setPrefWidth(800);
+    public Region render(FolderItem folder, double width, double height, Consumer<FSItem> onSelect) {
+        TreeView<FSItem> tree = new TreeView<>(new LazyTreeItem(folder));
+        tree.getRoot().setExpanded(true);
+        // Items are sorted by size, so this opens the largest one
+        if (!tree.getRoot().getChildren().isEmpty()) tree.getRoot().getChildren().get(0).setExpanded(true);
+        tree.setCellFactory(view -> new ItemCell(folder.getSize()));
+        tree.setOnMouseClicked(event -> {
+            TreeItem<FSItem> selected = tree.getSelectionModel().getSelectedItem();
+            if (event.getClickCount() == 2 && selected != null && selected.getValue() != folder) {
+                onSelect.accept(selected.getValue());
+            }
+        });
+        return tree;
     }
 
-    private double drawItem(FSItem item,
-                            int depth,
-                            double y,
-                            boolean drawLink,
-                            double parentX,
-                            double parentY) {
+    /** Creates its children only when they are needed, so very large folders still open quickly. */
+    private static final class LazyTreeItem extends TreeItem<FSItem> {
+        private boolean loaded;
 
-        double x = 40 + depth * INDENT_X;
-        double centerY = y + ROW_H / 2.0;
+        LazyTreeItem(FSItem item) { super(item); }
 
-        // draw orthogonal link from parent to this node
-        if (drawLink) {
-            Line vert = new Line(parentX, parentY, parentX, centerY);
-            vert.setStroke(Color.LIGHTGRAY);
-
-            Line horiz = new Line(parentX, centerY, x, centerY);
-            horiz.setStroke(Color.LIGHTGRAY);
-
-            pane.getChildren().addAll(vert, horiz);
+        @Override
+        public boolean isLeaf() {
+            return !(getValue() instanceof FolderItem folder) || folder.getChildren().isEmpty();
         }
 
-        // folders = grey box, files = blue box
-        Color fillColor = (item instanceof FolderItem)
-                ? Color.LIGHTGRAY
-                : Color.LIGHTBLUE;
-
-        Rectangle box = new Rectangle(x, centerY - BOX_H / 2.0, BOX_W, BOX_H);
-        box.setFill(fillColor);
-        box.setStroke(Color.DARKGRAY);
-
-        String labelText = item.getName(); // tree = name only
-        Text label = new Text(labelText);
-
-        // text is always black; folders bold, files normal
-        label.setFill(Color.BLACK);
-        if (item instanceof FolderItem) {
-            label.setFont(Font.font("System", FontWeight.BOLD, 11));
-        } else {
-            label.setFont(Font.font("System", FontWeight.NORMAL, 11));
-        }
-
-        label.setX(x + 5);
-        label.setY(centerY + 4);
-
-        pane.getChildren().addAll(box, label);
-
-        double currentY = y + ROW_H;
-
-        if (item instanceof FolderItem folder) {
-            double boxRightCenterX = x + BOX_W; // where links start on the right side
-            for (FSItem child : folder.getChildren()) {
-                currentY = drawItem(
-                        child,
-                        depth + 1,
-                        currentY,
-                        true,
-                        boxRightCenterX,
-                        centerY
-                );
+        @Override
+        public javafx.collections.ObservableList<TreeItem<FSItem>> getChildren() {
+            if (!loaded) {
+                loaded = true;
+                if (getValue() instanceof FolderItem folder) {
+                    super.getChildren().setAll(folder.getChildren().stream().map(LazyTreeItem::new).toList());
+                }
             }
+            return super.getChildren();
         }
+    }
 
-        return currentY;
+    private static final class ItemCell extends TreeCell<FSItem> {
+        private final long total;
+
+        ItemCell(long total) { this.total = total; }
+
+        @Override
+        protected void updateItem(FSItem item, boolean empty) {
+            super.updateItem(item, empty);
+            setText(null);
+            if (empty || item == null) {
+                setGraphic(null);
+                return;
+            }
+            Region dot = new Region();
+            dot.setMinSize(10, 10);
+            dot.setMaxSize(10, 10);
+            dot.setStyle("-fx-background-radius: 3; -fx-background-color: " + FileKind.dominant(item).color() + ";");
+            Label name = new Label(item.getName());
+            name.getStyleClass().add(item instanceof FolderItem ? "folder-name" : "file-name");
+            Region space = new Region();
+            HBox.setHgrow(space, Priority.ALWAYS);
+            HBox row = new HBox(8, dot, name, space,
+                    BarChartVisualizationStrategy.column(item.getFormattedSize(), BarChartVisualizationStrategy.SIZE_WIDTH),
+                    BarChartVisualizationStrategy.column(String.format("%.1f%%", item.shareOf(total) * 100),
+                            BarChartVisualizationStrategy.SHARE_WIDTH));
+            row.setAlignment(Pos.CENTER_LEFT);
+            setGraphic(row);
+        }
     }
 }

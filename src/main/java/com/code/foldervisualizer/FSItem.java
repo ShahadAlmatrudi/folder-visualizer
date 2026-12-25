@@ -1,45 +1,52 @@
 package com.code.foldervisualizer;
 
+import java.nio.file.Path;
+
+/** Component of the Composite pattern: a file or a folder that has a name, a path and a size. */
 public abstract class FSItem {
-    protected final String name;
+    private final Path path;
+    private final String name;
     protected long size;
+    private FolderItem parent;
 
-    // shared visualization strategy
-    protected static VisualizationStrategy visualizer;
-
-    protected FSItem(String name) {
-        this.name = name;
+    protected FSItem(Path path) {
+        this.path = path;
+        Path last = path.getFileName();
+        this.name = last == null ? path.toString() : last.toString();
     }
+
+    public Path getPath() { return path; }
 
     public String getName() { return name; }
 
     public long getSize() { return size; }
 
-    // each subclass must compute its size
+    public FolderItem getParent() { return parent; }
+
+    void setParent(FolderItem parent) { this.parent = parent; }
+
+    /** Computes and stores the size of this item, including everything inside it. */
     public abstract long calculateSize();
 
-    // set the strategy from outside
-    public static void setVisualizer(VisualizationStrategy v) {
-        visualizer = v;
+    /** Number of files this item represents. */
+    public abstract long countFiles();
+
+    /** This item's share of a total, between 0 and 1. */
+    public double shareOf(long total) {
+        return total <= 0 ? 0 : (double) size / total;
     }
 
-    // single-line call: x.visualize();
-    public void visualize() {
-        if (visualizer != null) {
-            visualizer.visualize(this);
-        }
-    }
+    public String getFormattedSize() { return formatSize(size); }
+
     public static String formatSize(long bytes) {
-        double kb = bytes / 1024.0;
-        double mb = kb / 1024.0;
-
-        if (mb >= 1) {
-            return String.format("(%.1f MB)", mb);
-        } else if (kb >= 1) {
-            return String.format("(%.1f KB)", kb);
-        } else {
-            return "(" + bytes + " B)";
+        if (bytes < 1024) return bytes + " B";
+        String[] units = {"KB", "MB", "GB", "TB"};
+        double value = bytes;
+        int unit = -1;
+        while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit++;
         }
+        return String.format("%.1f %s", value, units[unit]);
     }
-
 }
